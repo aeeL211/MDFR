@@ -21,6 +21,15 @@ final class DownloadStore {
     }
 
     static long enqueue(Context context, ModsfireResolver.Result result) throws IOException {
+        return enqueue(context, result, null, null, null);
+    }
+
+    static long enqueue(
+            Context context,
+            ModsfireResolver.Result result,
+            String referer,
+            String cookie,
+            String userAgent) throws IOException {
         DownloadManager manager =
                 (DownloadManager) context.getSystemService(Context.DOWNLOAD_SERVICE);
         if (manager == null) {
@@ -41,6 +50,15 @@ final class DownloadStore {
         }
 
         try {
+            if (referer != null && !referer.isEmpty()) {
+                request.addRequestHeader("Referer", referer);
+            }
+            if (cookie != null && !cookie.isEmpty()) {
+                request.addRequestHeader("Cookie", cookie);
+            }
+            if (userAgent != null && !userAgent.isEmpty()) {
+                request.addRequestHeader("User-Agent", userAgent);
+            }
             request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
             return manager.enqueue(request);
         } catch (IllegalStateException | SecurityException | IllegalArgumentException e) {

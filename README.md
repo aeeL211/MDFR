@@ -23,7 +23,7 @@ Ambil APK terbaru dari [Releases](https://github.com/aeeL211/MDFR/releases/lates
 
 Bisa juga buka tab **Actions** dan unduh artifact `MDFR.apk` dari build terakhir.
 
-> APK rilis ditandatangani dengan debug keystore agar bisa langsung dipasang. Untuk distribusi di Play Store, gunakan keystore rilis sendiri (lihat bagian [Signing](#signing)).
+> APK rilis ditandatangani dengan keystore tetap dari repository secrets, jadi versi baru bisa langsung memperbarui versi lama tanpa uninstall (lihat bagian [Signing](#signing)).
 
 ## Cara pakai
 
@@ -87,9 +87,11 @@ Workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) berjalan p
 
 ## Cara kerja
 
-Aplikasi tidak menampilkan layar. Saat menerima tautan, ia membuka halaman ModsFire di `WebView` transparan berukuran 1×1 piksel agar cookie dan verifikasi Cloudflare ditangani seperti browser biasa. Skrip kecil menekan tombol **Generate Link** lalu **Download**, dan URL CDN bertanda tangan yang ditangkap langsung diserahkan ke `DownloadManager`.
+Aplikasi tidak menampilkan layar. Saat menerima tautan, ia membuka halaman file ModsFire di `WebView` transparan berukuran 1×1 piksel untuk mendapatkan cookie sesi, lalu **langsung** membuka `https://modsfire.com/d/{id}`. Halaman itu mengalihkan ke CDN, dan URL R2 bertanda tangan yang tertangkap diserahkan ke `DownloadManager`.
 
-Dengan cara ini tautan unduhan tidak perlu disusun ulang lewat HTTP biasa, sehingga tidak lagi terkena penolakan **403** dari Cloudflare. Tidak ada byte file yang melewati proses aplikasi; `DownloadManager` yang mengunduh ke folder `Download/`.
+Tidak ada tombol yang ditekan lewat JavaScript, jadi alur ini tidak rusak kalau ModsFire mengubah tombol **Generate Link** atau **Download**. `WebView` memakai User-Agent aslinya: penanda `; wv` dan `Version/4.0` diperlukan agar Cloudflare tidak menampilkan tantangan **“Just a moment…”**. Kalau verifikasi tetap muncul, layar `WebView` ditampilkan otomatis setelah 10 detik agar bisa diselesaikan.
+
+Tidak ada byte file yang melewati proses aplikasi; `DownloadManager` yang mengunduh ke folder `Download/`.
 
 ## Struktur
 

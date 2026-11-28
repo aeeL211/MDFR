@@ -25,35 +25,59 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Tidak punya layar. Aktivitas transparan ini menerima link ModsFire dari
- * intent VIEW, share text, atau clipboard, lalu menyerahkan URL CDN ke
- * DownloadManager. Progres dan hasil muncul di notifikasi sistem.
+ * Tanpa layar. Aktivitas transparan ini menerima tautan ModsFire dari intent
+ * VIEW, share text, atau clipboard, lalu menyerahkan URL CDN bertanda tangan
+ * ke DownloadManager.
+ *
+ * <p>Alurnya sengaja tidak menekan tombol apa pun. WebView hanya dipakai untuk
+ * mendapatkan cookie sesi dari halaman file, lalu langsung membuka
+ * {@code /d/{id}}. Halaman itu mengalihkan ke CDN dan URL akhirnya ditangkap
+ * oleh {@link Client}. Dengan begitu tidak ada lagi ketergantungan pada tombol
+ * "Generate Link" yang bisa berubah kapan saja.
  */
 public final class MainActivity extends Activity {
 
     private static final String TAG = "MDFR";
     private static final int REQUEST_STORAGE = 1001;
-    private static final long POLL_MS = 500L;
-    private static final int MAX_POLLS = 180;
+
+    /** Setelah waktu ini, halaman ditampilkan supaya pengguna bisa membantu. */
+    private static final long SHOW_WEB_DELAY_MS = 10_000L;
+
+    /** Jeda sebelum mencoba /d/{id} lagi kalau server mengembalikan ke halaman file. */
+    private static final long DIRECT_RETRY_MS = 2_000L;
+
+    private static final int MAX_DIRECT_ATTEMPTS = 3;
+    private static final int MAX_LOAD_RETRIES = 2;
+
+    private static final int STATE_PRE = 0;
+    private static final int STATE_DIRECT = 1;
+
     private static final Pattern URL_PATTERN = Pattern.compile(
             "(?i)(?:https?://)?(?:www\\.)?modsfire\\.com/[^\\s<>\"']+");
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable pollRunnable = this::pollPage;
+    private final Runnable showWebRunnable = () -> showWeb(false);
+    private final Runnable retryRunnable = this::loadDirect;
 
     private String pendingUrl;
+    private String fileId;
+    private String userAgent;
     private FrameLayout webContainer;
     private WebView webView;
-    private boolean clickedDownload;
-    private boolean waitingClipboard;
-    private boolean webVisible;
-    private int polls;
     private boolean active;
+    private boolean webVisible;
+    private boolean waitingClipboard;
+    private int state = STATE_PRE;
+    private int directAttempts;
+    private int loadRetries;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,7 +89,14 @@ public final class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (!active) {
+        String url = extractUrl(intent);
+        if (url != null) {
+            if (active) {
+                active = false;
+                cleanup();
+            }
+            begin(url);
+        } else if (!active) {
             handleIntent(intent);
         }
     }
@@ -124,12 +155,13 @@ public final class MainActivity extends Activity {
             return;
         }
         String id = Uri.parse(url).getLastPathSegment();
-        if (id == null || id.isEmpty()) {
+        if (id == null || !id.matches("[A-Za-z0-9]+")) {
             toast(R.string.toast_invalid_link);
             finish();
             return;
         }
 
+        fileId = id;
         active = true;
         toast(R.string.toast_preparing);
 
@@ -141,10 +173,16 @@ public final class MainActivity extends Activity {
             WebSettings settings = webView.getSettings();
             settings.setJavaScriptEnabled(true);
             settings.setDomStorageEnabled(true);
-            settings.setUserAgentString(ModsfireResolver.MOBILE_USER_AGENT);
-            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
             settings.setSupportMultipleWindows(false);
             settings.setJavaScriptCanOpenWindowsAutomatically(false);
+            settings.setLoadWithOverviewMode(true);
+            settings.setUseWideViewPort(true);
+
+            // Jangan mengganti User-Agent. UA WebView asli mengandung penanda
+            // "; wv" dan "Version/4.0" yang diterima Cloudflare. UA Chrome
+            // biasa membuat Cloudflare menampilkan tantangan "Just a moment".
+            userAgent = settings.getUserAgentString();
+
             webView.setBackgroundColor(Color.TRANSPARENT);
             webView.setAlpha(0.01f);
             webContainer.addView(webView, new FrameLayout.LayoutParams(1, 1));
@@ -156,14 +194,22 @@ public final class MainActivity extends Activity {
 
             webView.setWebViewClient(new Client());
             webView.setDownloadListener(this::onDownloadStart);
-            webView.loadUrl(url);
-            schedulePoll();
+            webView.loadUrl(preUrl());
+            main.postDelayed(showWebRunnable, SHOW_WEB_DELAY_MS);
         } catch (Exception e) {
             Log.w(TAG, "WebView tidak tersedia", e);
             cleanup();
             toast(R.string.toast_failed);
             finish();
         }
+    }
+
+    private String preUrl() {
+        return "https://modsfire.com/" + fileId;
+    }
+
+    private String directUrl() {
+        return "https://modsfire.com/d/" + fileId;
     }
 
     private final class Client extends WebViewClient {
@@ -185,7 +231,7 @@ public final class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             if (isCdn(url)) {
-                enqueue(url);
+                enqueueLater(url, null, null);
             }
         }
 
@@ -195,64 +241,78 @@ public final class MainActivity extends Activity {
                 return;
             }
             if (isCdn(url)) {
-                enqueue(url);
+                enqueueLater(url, null, null);
                 return;
             }
-            schedulePoll();
+            if (isPrePage(url)) {
+                if (state == STATE_PRE) {
+                    loadDirect();
+                } else {
+                    retryDirect();
+                }
+                return;
+            }
+            if (isDirectPage(url)) {
+                checkChallenge(challenge -> {
+                    if (active && challenge) {
+                        showWeb(true);
+                    }
+                });
+            }
         }
 
         @Override
         public void onReceivedError(
                 WebView view, WebResourceRequest request, WebResourceError error) {
-            if (request != null && request.isForMainFrame()) {
-                failWeb();
+            if (request == null || !request.isForMainFrame() || !active) {
+                return;
+            }
+            String failed = request.getUrl().toString();
+            if (isCdn(failed)) {
+                return;
+            }
+            if (loadRetries < MAX_LOAD_RETRIES) {
+                loadRetries++;
+                main.postDelayed(() -> {
+                    if (active && webView != null) {
+                        webView.loadUrl(failed);
+                    }
+                }, 1_500L);
+            } else {
+                showWeb(false);
             }
         }
     }
 
-    private boolean handleUrl(String url) {
-        if (url == null) {
-            return false;
-        }
-        if (isCdn(url)) {
-            enqueue(url);
-            return true;
-        }
-        String scheme = Uri.parse(url).getScheme();
-        if (scheme != null
-                && !"http".equalsIgnoreCase(scheme)
-                && !"https".equalsIgnoreCase(scheme)) {
-            return true;
-        }
-        return false;
-    }
-
-    private boolean isCdn(String url) {
-        if (url == null) {
-            return false;
-        }
-        if (url.contains("X-Amz-Signature=")) {
-            return true;
-        }
-        String host = Uri.parse(url).getHost();
-        return host != null
-                && host.toLowerCase(Locale.US).endsWith("cloudflarestorage.com");
-    }
-
-    private void schedulePoll() {
-        if (!active) {
-            return;
-        }
-        main.removeCallbacks(pollRunnable);
-        main.postDelayed(pollRunnable, POLL_MS);
-    }
-
-    private void pollPage() {
+    /**
+     * Halaman file sudah selesai dimuat. Cookie sesi sudah tersimpan, jadi
+     * langsung minta tautan unduhannya.
+     */
+    private void loadDirect() {
         if (!active || webView == null) {
             return;
         }
-        if (polls++ >= MAX_POLLS) {
-            failWeb();
+        if (directAttempts >= MAX_DIRECT_ATTEMPTS) {
+            showWeb(false);
+            return;
+        }
+        directAttempts++;
+        state = STATE_DIRECT;
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Referer", preUrl());
+        webView.loadUrl(directUrl(), headers);
+    }
+
+    private void retryDirect() {
+        if (!active) {
+            return;
+        }
+        main.removeCallbacks(retryRunnable);
+        main.postDelayed(retryRunnable, DIRECT_RETRY_MS);
+    }
+
+    private void checkChallenge(ChallengeResult result) {
+        if (webView == null) {
             return;
         }
         webView.evaluateJavascript(
@@ -263,53 +323,32 @@ public final class MainActivity extends Activity {
                         + "||t.indexOf('verify you are human')>=0"
                         + "||document.querySelector('#challenge-form')"
                         + "||document.querySelector('iframe[src*=\"challenges.cloudflare.com\"]')){"
-                        + "return 'challenge';}"
-                        + "var d=document.getElementById('downloadnow');"
-                        + "if(d&&d.getAttribute('href')){"
-                        + "if(!window.__mdfrAt){window.__mdfrAt=Date.now();}"
-                        + "if(Date.now()-window.__mdfrAt<7000){return 'wait';}"
-                        + "d.click();return 'now';}"
-                        + "var g=document.querySelector('a.download-button');"
-                        + "if(g){"
-                        + "var h=g.getAttribute('href')||'';"
-                        + "if(h.indexOf('/download/')>=0||h.indexOf('/d/')>=0){"
-                        + "g.click();return 'link';}"
-                        + "var b=(g.textContent||'').toLowerCase();"
-                        + "if(b.indexOf('generate link')>=0){g.click();return 'gen';}"
-                        + "}"
+                        + "return '1';}"
                         + "return '';"
                         + "})()",
                 value -> {
-                    if (!active || webView == null) {
-                        return;
+                    if (active) {
+                        result.onResult(value != null && value.contains("1"));
                     }
-                    if (value != null && value.contains("challenge")) {
-                        showWeb();
-                    } else if (value != null
-                            && value.contains("now")
-                            && !clickedDownload) {
-                        clickedDownload = true;
-                        polls = 0;
-                    } else if (value != null
-                            && (value.contains("link") || value.contains("gen"))) {
-                        polls = 0;
-                    }
-                    schedulePoll();
                 });
     }
 
-    private void showWeb() {
-        if (webVisible || webView == null) {
-            return;
+    private interface ChallengeResult {
+        void onResult(boolean challenge);
+    }
+
+    private boolean handleUrl(String url) {
+        if (url == null) {
+            return false;
         }
-        webVisible = true;
-        polls = 0;
-        webView.setAlpha(1f);
-        webView.setLayoutParams(new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT));
-        webView.requestFocus();
-        toast(R.string.toast_verify_manual);
+        if (isCdn(url)) {
+            enqueueLater(url, null, null);
+            return true;
+        }
+        String scheme = Uri.parse(url).getScheme();
+        return scheme != null
+                && !"http".equalsIgnoreCase(scheme)
+                && !"https".equalsIgnoreCase(scheme);
     }
 
     private void onDownloadStart(
@@ -318,47 +357,111 @@ public final class MainActivity extends Activity {
             String contentDisposition,
             String mimeType,
             long contentLength) {
-        enqueue(url, contentDisposition, mimeType);
+        if (url != null && !url.isEmpty()) {
+            enqueueLater(url, contentDisposition, mimeType);
+        }
     }
 
-    private void enqueue(String url) {
-        enqueue(url, null, null);
+    private void enqueueLater(String url, String contentDisposition, String mimeType) {
+        main.post(() -> enqueue(url, contentDisposition, mimeType));
     }
 
     private void enqueue(String url, String contentDisposition, String mimeType) {
         if (!active) {
             return;
         }
+
+        // Cookie harus dibaca sebelum WebView dihancurkan.
+        String cookie = CookieManager.getInstance().getCookie("https://modsfire.com");
+        String ua = userAgent;
+        boolean signed = isCdn(url);
+
         active = false;
+        cleanup();
+
         try {
             ModsfireResolver.Result result =
                     ModsfireResolver.fromDirectUrl(url, contentDisposition, mimeType);
-            DownloadStore.enqueue(getApplicationContext(), result);
-            cleanup();
+            String referer = signed ? null : directUrl();
+            DownloadStore.enqueue(
+                    getApplicationContext(), result, referer, cookie, ua);
             toast(getString(R.string.toast_started, result.fileName));
         } catch (IOException e) {
-            cleanup();
+            Log.w(TAG, "Gagal menyimpan ke Download", e);
             toast(R.string.toast_storage_error);
         } catch (RuntimeException e) {
-            cleanup();
+            Log.w(TAG, "Gagal memproses tautan unduhan", e);
             toast(R.string.toast_failed);
         } finally {
             finish();
         }
     }
 
-    private void failWeb() {
-        if (!active) {
+    private static boolean isCdn(String url) {
+        if (url == null) {
+            return false;
+        }
+        if (url.contains("X-Amz-Signature=")) {
+            return true;
+        }
+        String host = host(Uri.parse(url));
+        return host != null && host.endsWith("cloudflarestorage.com");
+    }
+
+    private boolean isPrePage(String url) {
+        Uri uri = Uri.parse(url);
+        if (!"modsfire.com".equals(host(uri))) {
+            return false;
+        }
+        List<String> segments = uri.getPathSegments();
+        return segments.size() == 1 && fileId.equals(segments.get(0));
+    }
+
+    private boolean isDirectPage(String url) {
+        Uri uri = Uri.parse(url);
+        if (!"modsfire.com".equals(host(uri))) {
+            return false;
+        }
+        List<String> segments = uri.getPathSegments();
+        return segments.size() == 2
+                && "d".equals(segments.get(0))
+                && fileId.equals(segments.get(1));
+    }
+
+    private static String host(Uri uri) {
+        String host = uri.getHost();
+        if (host == null) {
+            return null;
+        }
+        host = host.toLowerCase(Locale.US);
+        return host.startsWith("www.") ? host.substring(4) : host;
+    }
+
+    private void showWeb(boolean challenge) {
+        if (!active || webView == null) {
             return;
         }
-        active = false;
-        cleanup();
-        toast(R.string.toast_verification);
-        finish();
+        boolean first = !webVisible;
+        if (first) {
+            webVisible = true;
+            main.removeCallbacks(showWebRunnable);
+            webView.setAlpha(1f);
+            webView.setLayoutParams(new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+            webView.requestFocus();
+            webView.bringToFront();
+        }
+        if (challenge) {
+            toast(R.string.toast_verify_manual);
+        } else if (first) {
+            toast(R.string.toast_wait_manual);
+        }
     }
 
     private void cleanup() {
-        main.removeCallbacks(pollRunnable);
+        main.removeCallbacks(showWebRunnable);
+        main.removeCallbacks(retryRunnable);
         if (webView != null) {
             webView.stopLoading();
             if (webContainer != null) {

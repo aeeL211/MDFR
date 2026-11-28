@@ -1,8 +1,10 @@
 package aeeL.MDFR;
 
 import android.net.Uri;
+import android.util.Base64;
 import android.webkit.MimeTypeMap;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -14,10 +16,6 @@ import java.util.regex.Pattern;
  * WebView diubah menjadi data yang dibutuhkan DownloadManager.
  */
 public final class ModsfireResolver {
-
-    static final String MOBILE_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
-                    + "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36";
 
     private static final int MAX_FILE_NAME = 120;
     private static final Pattern CONTENT_DISPOSITION_PATTERN = Pattern.compile(
@@ -137,11 +135,39 @@ public final class ModsfireResolver {
     }
 
     private static String parseNameFromUrl(String url) {
-        String last = Uri.parse(url).getLastPathSegment();
+        Uri uri = Uri.parse(url);
+        String last = uri.getLastPathSegment();
+        if ("d.php".equals(last)) {
+            String encoded = uri.getQueryParameter("p");
+            if (encoded != null) {
+                String decoded = decodeStoragePath(encoded);
+                if (decoded != null) {
+                    return sanitizeFileName(decoded);
+                }
+            }
+        }
         if (last == null || last.isEmpty() || "d.php".equals(last)) {
             return null;
         }
         return sanitizeFileName(Uri.decode(last));
+    }
+
+    /**
+     * Parameter {@code p} pada r1.modsfire.com berisi base64 dari path storage,
+     * misalnya {@code storage/36168/560519/Nama File.zip}. Dipakai sebagai
+     * cadangan kalau yang tertangkap adalah URL perantara, bukan URL R2.
+     */
+    private static String decodeStoragePath(String encoded) {
+        try {
+            // Uri.getQueryParameter menafsirkan '+' sebagai spasi.
+            byte[] bytes = Base64.decode(encoded.replace(' ', '+'), Base64.DEFAULT);
+            String decoded = new String(bytes, StandardCharsets.UTF_8);
+            int slash = decoded.lastIndexOf('/');
+            String name = slash >= 0 ? decoded.substring(slash + 1) : decoded;
+            return name.isEmpty() ? null : name;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     private static String sanitizeFileName(String input) {

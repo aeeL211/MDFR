@@ -6,8 +6,8 @@
     <string name="toast_invalid_link">Tautan ModsFire tidak valid.</string>
     <string name="toast_preparing">Menyiapkan unduhan…</string>
     <string name="toast_started">Mengunduh %1$s ke folder Download…</string>
-    <string name="toast_verification">ModsFire meminta verifikasi. Coba lagi nanti.</string>
     <string name="toast_verify_manual">Selesaikan verifikasi di layar, lalu unduhan dimulai.</string>
+    <string name="toast_wait_manual">Masih menyiapkan. Tekan tombol Download di layar jika muncul.</string>
     <string name="toast_failed">Gagal memulai unduhan.</string>
     <string name="toast_permission">Izin penyimpanan diperlukan.</string>
     <string name="toast_storage_error">Tidak bisa menyimpan ke folder Download.</string>
