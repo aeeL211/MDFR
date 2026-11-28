@@ -39,7 +39,7 @@ public final class MainActivity extends Activity {
     private static final String TAG = "MDFR";
     private static final int REQUEST_STORAGE = 1001;
     private static final long POLL_MS = 500L;
-    private static final int MAX_POLLS = 120;
+    private static final int MAX_POLLS = 180;
     private static final Pattern URL_PATTERN = Pattern.compile(
             "(?i)(?:https?://)?(?:www\\.)?modsfire\\.com/[^\\s<>\"']+");
 
@@ -266,7 +266,10 @@ public final class MainActivity extends Activity {
                         + "||document.querySelector('iframe[src*=\"challenges.cloudflare.com\"]')){"
                         + "return 'challenge';}"
                         + "var d=document.getElementById('downloadnow');"
-                        + "if(d&&d.getAttribute('href')){d.click();return 'now';}"
+                        + "if(d&&d.getAttribute('href')){"
+                        + "if(!window.__mdfrAt){window.__mdfrAt=Date.now();}"
+                        + "if(Date.now()-window.__mdfrAt<7000){return 'wait';}"
+                        + "d.click();return 'now';}"
                         + "var g=document.querySelector('a.download-button');"
                         + "if(g){"
                         + "var h=g.getAttribute('href')||'';"
@@ -301,6 +304,7 @@ public final class MainActivity extends Activity {
             return;
         }
         webVisible = true;
+        polls = 0;
         webView.setAlpha(1f);
         webView.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
