@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MDFR</string>
+
+    <string name="toast_copy_link">Salin tautan ModsFire dulu, lalu buka MDFR.</string>
+    <string name="toast_invalid_link">Tautan ModsFire tidak valid.</string>
+    <string name="toast_preparing">Menyiapkan unduhan…</string>
+    <string name="toast_started">Mengunduh %1$s ke folder Download…</string>
+    <string name="toast_verification">ModsFire meminta verifikasi. Coba lagi nanti.</string>
+    <string name="toast_verify_manual">Selesaikan verifikasi di layar, lalu unduhan dimulai.</string>
+    <string name="toast_failed">Gagal memulai unduhan.</string>
+    <string name="toast_permission">Izin penyimpanan diperlukan.</string>
+    <string name="toast_storage_error">Tidak bisa menyimpan ke folder Download.</string>
+</resources>

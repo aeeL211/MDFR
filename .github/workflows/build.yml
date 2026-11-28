@@ -1,0 +1,72 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MDFR_KEYSTORE_B64: ${{ secrets.MDFR_KEYSTORE_B64 }}
+      MDFR_KEYSTORE_PASSWORD: ${{ secrets.MDFR_KEYSTORE_PASSWORD }}
+      MDFR_KEY_ALIAS: ${{ secrets.MDFR_KEY_ALIAS }}
+      MDFR_KEY_PASSWORD: ${{ secrets.MDFR_KEY_PASSWORD }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Siapkan keystore rilis
+        if: env.MDFR_KEYSTORE_B64 != ''
+        run: |
+          echo "$MDFR_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/mdfr-release.jks"
+          echo "MDFR_KEYSTORE_PATH=$RUNNER_TEMP/mdfr-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Stage APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk dist/MDFR.apk
+          ls -lh dist/MDFR.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: MDFR.apk
+          path: dist/MDFR.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/MDFR.apk
+          generate_release_notes: true

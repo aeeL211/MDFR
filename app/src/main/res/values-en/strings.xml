@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MDFR</string>
+
+    <string name="toast_copy_link">Copy a ModsFire link first, then open MDFR.</string>
+    <string name="toast_invalid_link">Invalid ModsFire link.</string>
+    <string name="toast_preparing">Preparing download…</string>
+    <string name="toast_started">Downloading %1$s to the Download folder…</string>
+    <string name="toast_verification">ModsFire requested verification. Try again later.</string>
+    <string name="toast_verify_manual">Complete the verification on screen, then the download starts.</string>
+    <string name="toast_failed">Could not start the download.</string>
+    <string name="toast_permission">Storage permission is required.</string>
+    <string name="toast_storage_error">Could not save to the Download folder.</string>
+</resources>
