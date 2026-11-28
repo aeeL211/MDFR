@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 /**
  * Helper kecil untuk aplikasi tanpa layar. Tautan ModsFire dinormalisasi
  * sebelum dibuka di WebView, lalu URL CDN bertanda tangan yang ditangkap
- * WebView diubah menjadi data yang dibutuhkan DownloadManager.
+ * WebView diubah menjadi data yang dibutuhkan layanan unduhan.
  */
 public final class ModsfireResolver {
 

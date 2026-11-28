@@ -11,4 +11,15 @@
     <string name="toast_failed">Could not start the download.</string>
     <string name="toast_permission">Storage permission is required.</string>
     <string name="toast_storage_error">Could not save to the Download folder.</string>
+
+    <string name="notif_channel_name">Downloads</string>
+    <string name="notif_channel_desc">MDFR download progress</string>
+    <string name="notif_preparing">Preparing download…</string>
+    <string name="notif_progress">%1$s of %2$s</string>
+    <string name="notif_bytes">%1$s</string>
+    <string name="notif_done">Done. Tap to open.</string>
+    <string name="notif_failed">Failed: %1$s</string>
+    <string name="notif_cancelled">Cancelled.</string>
+    <string name="notif_cancel">Cancel</string>
+    <string name="notif_open">Open</string>
 </resources>

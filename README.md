@@ -10,11 +10,11 @@ Pengunduh langsung untuk tautan [ModsFire](https://modsfire.com), dibuat seringa
 
 - **Tanpa UI** — kirim tautan, unduhan langsung dimulai. Progres ada di notifikasi Android.
 - **Tautan bebas** — tidak ada URL yang dikunci. Semua tautan `modsfire.com` bisa dipakai.
-- **DownloadManager sistem** — unduhan tetap berjalan saat aplikasi ditutup.
+- **Layanan unduhan sendiri** — progres dan validasi ukuran file terkendali, tanpa macet di status “Dijeda” seperti `DownloadManager` di sebagian perangkat.
 - **Nama file otomatis unik** — `file.zip`, `file (1).zip`, `file (2).zip`, dan seterusnya.
 - **Tersimpan di folder Download** — publik dan mudah ditemukan.
 - **Tanpa AndroidX, tanpa library pihak ketiga** — hanya API platform.
-- **APK ±35 KB** — R8 + resource shrinking.
+- **APK ±40 KB** — R8 + resource shrinking.
 - **Android 6.0+** (minSdk 23), target Android 16 (API 36).
 
 ## Unduh
@@ -33,7 +33,7 @@ Pilih salah satu:
 2. **Buka dengan MDFR** — tekan tautan `modsfire.com/...`, lalu pilih **MDFR** saat Android menanyakan aplikasi pembuka.
 3. **Salin tautan** — salin tautan ModsFire ke clipboard, lalu buka ikon **MDFR**.
 
-Unduhan langsung dimulai dan muncul di notifikasi. File masuk ke folder **Download**. Kalau nama sudah ada, Android menyimpannya sebagai `nama (1).ext`, `nama (2).ext`, dan seterusnya.
+Unduhan langsung dimulai dan muncul di notifikasi. File masuk ke folder **Download**. Kalau nama sudah ada, MDFR menyimpannya sebagai `nama (1).ext`, `nama (2).ext`, dan seterusnya. Notifikasi selesai bisa diketuk untuk langsung membuka file.
 
 Tidak ada tautan bawaan yang perlu diubah: aplikasi selalu memakai tautan yang sedang dikirim atau ada di clipboard.
 
@@ -87,11 +87,11 @@ Workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) berjalan p
 
 ## Cara kerja
 
-Aplikasi tidak menampilkan layar. Saat menerima tautan, ia membuka halaman file ModsFire di `WebView` transparan berukuran 1×1 piksel untuk mendapatkan cookie sesi, lalu **langsung** membuka `https://modsfire.com/d/{id}`. Halaman itu mengalihkan ke CDN, dan URL R2 bertanda tangan yang tertangkap diserahkan ke `DownloadManager`.
+Aplikasi tidak menampilkan layar. Saat menerima tautan, ia membuka halaman file ModsFire di `WebView` transparan berukuran 1×1 piksel untuk mendapatkan cookie sesi, lalu **langsung** membuka `https://modsfire.com/d/{id}`. Halaman itu mengalihkan ke CDN, dan URL R2 bertanda tangan yang tertangkap diserahkan ke `DownloadService`.
 
 Tidak ada tombol yang ditekan lewat JavaScript, jadi alur ini tidak rusak kalau ModsFire mengubah tombol **Generate Link** atau **Download**. `WebView` memakai User-Agent aslinya: penanda `; wv` dan `Version/4.0` diperlukan agar Cloudflare tidak menampilkan tantangan **“Just a moment…”**. Kalau verifikasi tetap muncul, layar `WebView` ditampilkan otomatis setelah 10 detik agar bisa diselesaikan.
 
-Tidak ada byte file yang melewati proses aplikasi; `DownloadManager` yang mengunduh ke folder `Download/`.
+`DownloadService` adalah layanan latar depan kecil yang mengalirkan file langsung ke folder `Download/` lewat MediaStore (Android 10+) atau file publik (Android 9 ke bawah). Ukuran hasil unduhan dicocokkan dengan `Content-Length`; kalau terputus, file parsial dihapus dan notifikasi menampilkan alasannya. Ini menghindari file rusak yang tidak bisa dibuka.
 
 ## Struktur
 
@@ -99,7 +99,10 @@ Tidak ada byte file yang melewati proses aplikasi; `DownloadManager` yang mengun
 app/src/main/java/aeeL/MDFR/
 ├── MainActivity.java       # aktivitas transparan: intent, WebView, izin
 ├── ModsfireResolver.java   # normalisasi tautan + parsing nama file
-├── DownloadStore.java      # nama unik + enqueue DownloadManager
+├── DownloadService.java    # layanan latar depan: unduh, progres, validasi
+├── DownloadNames.java      # nama unik + tipe MIME
+├── MediaStoreDest.java     # tujuan MediaStore (API 29+)
+├── LegacyDest.java         # tujuan file publik (API 23–28)
 └── MediaStoreNames.java    # cek duplikat via MediaStore (API 29+)
 ```
 
@@ -107,8 +110,10 @@ app/src/main/java/aeeL/MDFR/
 
 - `INTERNET` — membuka halaman ModsFire dan mengunduh.
 - `WRITE_EXTERNAL_STORAGE` (hanya sampai API 28) — menulis ke folder Download publik di Android lama.
+- `FOREGROUND_SERVICE` dan `FOREGROUND_SERVICE_DATA_SYNC` — menjaga unduhan tetap berjalan saat aplikasi ditutup.
+- `POST_NOTIFICATIONS` (Android 13+) — menampilkan progres unduhan. Kalau ditolak, unduhan tetap berjalan.
 
-Android 10 ke atas tidak memerlukan izin penyimpanan karena file ditulis oleh DownloadManager ke koleksi Downloads.
+Android 10 ke atas tidak memerlukan izin penyimpanan karena file ditulis ke koleksi Downloads lewat MediaStore.
 
 ## Lisensi
 

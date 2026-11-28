@@ -24,7 +24,6 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -35,7 +34,7 @@ import java.util.regex.Pattern;
 /**
  * Tanpa layar. Aktivitas transparan ini menerima tautan ModsFire dari intent
  * VIEW, share text, atau clipboard, lalu menyerahkan URL CDN bertanda tangan
- * ke DownloadManager.
+ * ke {@link DownloadService}.
  *
  * <p>Alurnya sengaja tidak menekan tombol apa pun. WebView hanya dipakai untuk
  * mendapatkan cookie sesi dari halaman file, lalu langsung membuka
@@ -47,6 +46,7 @@ public final class MainActivity extends Activity {
 
     private static final String TAG = "MDFR";
     private static final int REQUEST_STORAGE = 1001;
+    private static final int REQUEST_NOTIFICATIONS = 1002;
 
     /** Setelah waktu ini, halaman ditampilkan supaya pengguna bisa membantu. */
     private static final long SHOW_WEB_DELAY_MS = 10_000L;
@@ -141,6 +141,13 @@ public final class MainActivity extends Activity {
                     REQUEST_STORAGE);
             return;
         }
+        if (needsNotificationPermission()) {
+            pendingUrl = url;
+            requestPermissions(
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQUEST_NOTIFICATIONS);
+            return;
+        }
         start(url);
     }
 
@@ -162,6 +169,10 @@ public final class MainActivity extends Activity {
         }
 
         fileId = id;
+        state = STATE_PRE;
+        directAttempts = 0;
+        loadRetries = 0;
+        webVisible = false;
         active = true;
         toast(R.string.toast_preparing);
 
@@ -377,22 +388,18 @@ public final class MainActivity extends Activity {
         boolean signed = isCdn(url);
 
         active = false;
-        cleanup();
-
         try {
             ModsfireResolver.Result result =
                     ModsfireResolver.fromDirectUrl(url, contentDisposition, mimeType);
             String referer = signed ? null : directUrl();
-            DownloadStore.enqueue(
-                    getApplicationContext(), result, referer, cookie, ua);
+            DownloadService.start(
+                    getApplicationContext(), result, cookie, referer, ua);
             toast(getString(R.string.toast_started, result.fileName));
-        } catch (IOException e) {
-            Log.w(TAG, "Gagal menyimpan ke Download", e);
-            toast(R.string.toast_storage_error);
         } catch (RuntimeException e) {
-            Log.w(TAG, "Gagal memproses tautan unduhan", e);
+            Log.w(TAG, "Gagal memulai unduhan", e);
             toast(R.string.toast_failed);
         } finally {
+            cleanup();
             finish();
         }
     }
@@ -479,24 +486,38 @@ public final class MainActivity extends Activity {
                 != PackageManager.PERMISSION_GRANTED;
     }
 
+    private boolean needsNotificationPermission() {
+        return Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED;
+    }
+
     @Override
     public void onRequestPermissionsResult(
             int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode != REQUEST_STORAGE) {
-            return;
-        }
-        if (grantResults.length > 0
-                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            String url = pendingUrl;
-            pendingUrl = null;
-            if (url != null) {
-                start(url);
+        if (requestCode == REQUEST_STORAGE) {
+            if (grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                continuePending();
             } else {
+                toast(R.string.toast_permission);
                 finish();
             }
+            return;
+        }
+        if (requestCode == REQUEST_NOTIFICATIONS) {
+            // Notifikasi hanya untuk progres; unduhan tetap boleh jalan.
+            continuePending();
+        }
+    }
+
+    private void continuePending() {
+        String url = pendingUrl;
+        pendingUrl = null;
+        if (url != null) {
+            start(url);
         } else {
-            toast(R.string.toast_permission);
             finish();
         }
     }

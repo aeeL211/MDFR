@@ -11,4 +11,15 @@
     <string name="toast_failed">Gagal memulai unduhan.</string>
     <string name="toast_permission">Izin penyimpanan diperlukan.</string>
     <string name="toast_storage_error">Tidak bisa menyimpan ke folder Download.</string>
+
+    <string name="notif_channel_name">Unduhan</string>
+    <string name="notif_channel_desc">Progres unduhan MDFR</string>
+    <string name="notif_preparing">Menyiapkan unduhan…</string>
+    <string name="notif_progress">%1$s dari %2$s</string>
+    <string name="notif_bytes">%1$s</string>
+    <string name="notif_done">Selesai. Ketuk untuk membuka.</string>
+    <string name="notif_failed">Gagal: %1$s</string>
+    <string name="notif_cancelled">Dibatalkan.</string>
+    <string name="notif_cancel">Batal</string>
+    <string name="notif_open">Buka</string>
 </resources>

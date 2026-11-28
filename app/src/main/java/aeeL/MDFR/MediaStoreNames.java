@@ -34,8 +34,8 @@ final class MediaStoreNames {
                 null)) {
             return cursor != null && cursor.getCount() > 0;
         } catch (Exception ignored) {
-            // If the provider refuses the query, let DownloadManager resolve
-            // any remaining collision itself.
+            // If the provider refuses the query, the download service will
+            // fall back to the name it already picked.
             return false;
         }
     }
