@@ -273,7 +273,7 @@ public final class MainActivity extends Activity {
                         + "var g=document.querySelector('a.download-button');"
                         + "if(g){"
                         + "var h=g.getAttribute('href')||'';"
-                        + "if(h.indexOf('/download/')===0||h.indexOf('/d/')===0){"
+                        + "if(h.indexOf('/download/')>=0||h.indexOf('/d/')>=0){"
                         + "g.click();return 'link';}"
                         + "var b=(g.textContent||'').toLowerCase();"
                         + "if(b.indexOf('generate link')>=0){g.click();return 'gen';}"
