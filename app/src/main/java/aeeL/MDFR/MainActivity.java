@@ -49,7 +49,6 @@ public final class MainActivity extends Activity {
     private String pendingUrl;
     private FrameLayout webContainer;
     private WebView webView;
-    private boolean clickedGenerate;
     private boolean clickedDownload;
     private boolean waitingClipboard;
     private boolean webVisible;
@@ -267,10 +266,15 @@ public final class MainActivity extends Activity {
                         + "||document.querySelector('iframe[src*=\"challenges.cloudflare.com\"]')){"
                         + "return 'challenge';}"
                         + "var d=document.getElementById('downloadnow');"
-                        + "if(d&&d.href){d.click();return 'download';}"
+                        + "if(d&&d.getAttribute('href')){d.click();return 'now';}"
                         + "var g=document.querySelector('a.download-button');"
-                        + "if(g&&(g.getAttribute('href')||'').indexOf('/download/')===0){"
-                        + "g.click();return 'generate';}"
+                        + "if(g){"
+                        + "var h=g.getAttribute('href')||'';"
+                        + "if(h.indexOf('/download/')===0||h.indexOf('/d/')===0){"
+                        + "g.click();return 'link';}"
+                        + "var b=(g.textContent||'').toLowerCase();"
+                        + "if(b.indexOf('generate link')>=0){g.click();return 'gen';}"
+                        + "}"
                         + "return '';"
                         + "})()",
                 value -> {
@@ -280,14 +284,12 @@ public final class MainActivity extends Activity {
                     if (value != null && value.contains("challenge")) {
                         showWeb();
                     } else if (value != null
-                            && value.contains("download")
+                            && value.contains("now")
                             && !clickedDownload) {
                         clickedDownload = true;
                         polls = 0;
                     } else if (value != null
-                            && value.contains("generate")
-                            && !clickedGenerate) {
-                        clickedGenerate = true;
+                            && (value.contains("link") || value.contains("gen"))) {
                         polls = 0;
                     }
                     schedulePoll();
