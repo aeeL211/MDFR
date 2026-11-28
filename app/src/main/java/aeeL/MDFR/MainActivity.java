@@ -185,7 +185,6 @@ public final class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             if (isCdn(url)) {
-                view.stopLoading();
                 enqueue(url);
             }
         }
